@@ -1,0 +1,97 @@
+# Реестр моделей. backend:
+#   sentence-transformers — загрузка с HuggingFace Hub (основной вариант)
+#   onnx                  — локальная папка с model.onnx + tokenizer.json (CPU, без torch);
+#                           путь задаётся относительно переменной окружения RAG_ONNX_DIR
+
+embeddings:
+  e5-small:
+    backend: sentence-transformers
+    name: intfloat/multilingual-e5-small
+    dim: 384
+    params: 118M
+    max_length: 512
+    languages: [multilingual, ru, ro]
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+  e5-base:
+    backend: sentence-transformers
+    name: intfloat/multilingual-e5-base
+    dim: 768
+    params: 278M
+    max_length: 512
+    languages: [multilingual, ru, ro]
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+  bge-m3:
+    backend: sentence-transformers
+    name: BAAI/bge-m3
+    dim: 1024
+    params: 568M
+    max_length: 1024
+    languages: [multilingual, ru, ro]
+    query_prefix: ""
+    passage_prefix: ""
+  bge-small-en:
+    backend: sentence-transformers
+    name: BAAI/bge-small-en-v1.5      # сильная англоязычная модель того же размера, что e5-small
+    dim: 384
+    params: 33M
+    max_length: 512
+    languages: [en]
+    pooling: cls
+    query_prefix: "Represent this sentence for searching relevant passages: "
+    passage_prefix: ""
+  minilm-en:
+    backend: sentence-transformers
+    name: sentence-transformers/all-MiniLM-L6-v2   # маленькая англоязычная модель (baseline)
+    dim: 384
+    params: 23M
+    max_length: 256
+    languages: [en]
+    query_prefix: ""
+    passage_prefix: ""
+  # ONNX-копии тех же весов — для запуска без torch / без доступа к HuggingFace Hub
+  e5-small-onnx:
+    backend: onnx
+    path: e5-small                   # model_quantized.onnx (int8) + tokenizer.json
+    dim: 384
+    params: 118M (int8)
+    max_length: 512
+    languages: [multilingual, ru, ro]
+    pooling: mean
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+  bge-small-en-onnx:
+    backend: onnx
+    path: bge-small-en
+    dim: 384
+    params: 33M
+    max_length: 512
+    languages: [en]
+    pooling: cls
+    query_prefix: "Represent this sentence for searching relevant passages: "
+    passage_prefix: ""
+  minilm-en-onnx:
+    backend: onnx
+    path: minilm-en
+    dim: 384
+    params: 23M
+    max_length: 256
+    languages: [en]
+    pooling: mean
+    query_prefix: ""
+    passage_prefix: ""
+
+rerankers:
+  ms-marco-minilm:
+    backend: sentence-transformers
+    name: cross-encoder/ms-marco-MiniLM-L6-v2          # англоязычный, 23M — быстрый
+    max_length: 512
+  bge-reranker-base:
+    backend: sentence-transformers
+    name: BAAI/bge-reranker-base                       # en/zh, 278M
+    max_length: 512
+  bge-reranker-m3:
+    backend: sentence-transformers
+    name: BAAI/bge-reranker-v2-m3                      # многоязычный, 568M — нужен для русских вопросов
+    max_length: 512

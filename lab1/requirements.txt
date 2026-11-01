@@ -1,0 +1,24 @@
+# grabber + обработка
+requests>=2.31
+pyyaml>=6.0
+numpy>=1.26
+snowballstemmer>=2.2
+
+# поиск
+qdrant-client>=1.12          # локальный режим (папка на диске), сервер не нужен
+rank_bm25>=0.2.2
+
+# модели: эмбеддинги и reranker (torch ставится отдельно, см. README — с CUDA, если есть GPU)
+sentence-transformers>=3.0
+# ONNX-бэкенд эмбеддингов (CPU без torch)
+onnxruntime>=1.17
+tokenizers>=0.15
+
+# веб-интерфейс (app.py)
+gradio>=4.44,<6
+
+# эксперименты и тесты
+matplotlib>=3.8
+pytest>=8.0
+
+# LLM: Ollama ставится отдельно (https://ollama.com), Python-пакет не нужен — используется HTTP API

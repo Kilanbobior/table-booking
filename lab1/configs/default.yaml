@@ -1,0 +1,79 @@
+# Итоговая конфигурация RAG-системы (выбрана по результатам экспериментов, см. REPORT.md).
+# Любой параметр переопределяется из CLI: python cli.py --set retrieval.top_k=10 ask "..."
+
+grabber:
+  # Project Gutenberg: программам разрешены только каталог и зеркала (gutenberg.org/policy/robot_access.html)
+  catalog_url: https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv.gz
+  catalog_max_age_hours: 24
+  query:                       # отбор книг по метаданным каталога — новые книги находятся автоматически
+    author: "Doyle, Arthur Conan"
+    subject: "Holmes, Sherlock"
+    language: en
+    type: Text
+  preferred_ids: [1661, 834, 108, 2350, 69700, 244, 2097, 2852, 3289]   # при нескольких редакциях одного названия
+  mirrors:                     # официальные зеркала из gutenberg.org/MIRRORS.ALL
+    - https://gutenberg.pglaf.org
+    - https://mirror.cs.odu.edu/gutenberg
+    - http://www.mirrorservice.org/sites/ftp.ibiblio.org/pub/docs/books/gutenberg
+  raw_dir: data/raw
+  delay: 2.0                   # пауза между запросами (как в примере wget -w 2 из политики PG)
+  timeout: 60
+  retries: 3
+  backoff: 2.0
+  min_documents: 5
+  user_agent: "lab1-rag-grabber/1.0 (educational project)"
+
+preprocessing:
+  lang: en                     # язык корпуса (стеммер BM25)
+  processed_dir: data/processed
+  chunking:
+    strategy: structure        # fixed | overlap | paragraph | structure
+    max_words: 200             # structure: абзацы упаковываются до N слов внутри главы/рассказа
+    min_words: 40              # paragraph: короткие абзацы (реплики) склеиваются до N слов
+    size: 200                  # fixed/overlap: окно (слов)
+    overlap: 50                # overlap: перекрытие (слов)
+    add_heading: true          # «Книга › Рассказ/Глава» в начало чанка
+
+embeddings:
+  model: e5-small              # ключ из configs/models.yaml
+  batch_size: 32
+  device: auto                 # auto | cpu | cuda
+
+vector_store:
+  backend: qdrant              # qdrant (локальный режим, без сервера) | numpy
+  path: data/index/qdrant
+
+retrieval:
+  mode: hybrid                 # dense | bm25 | hybrid
+  top_k: 20                    # сколько кандидатов достаём до reranker'а
+  hybrid_alpha: 0.5            # вес dense в RRF-гибриде
+
+filters:
+  enabled: true
+  min_score: null              # порог cosine (эксперимент «filters»)
+  min_words: 10
+  dedup_threshold: 0.8         # Жаккар по словам: почти одинаковые чанки (overlap)
+  max_per_unit: 3              # не больше N чанков одной главы/рассказа (разнообразие контекста)
+  max_docs: 20
+
+reranker:
+  enabled: true
+  model: ms-marco-minilm       # для вопросов на английском (язык книг): быстрый, 23M
+  model_ru: bge-reranker-m3    # для вопросов на русском: многоязычный (английский cross-encoder русский не понимает)
+  top_n: 5
+  min_score: null              # порог score reranker'а (null — без порога)
+
+generation:
+  backend: ollama              # ollama | openai (любой OpenAI-совместимый API) | extractive (без LLM)
+  model: qwen2.5:7b
+  base_url: http://localhost:11434
+  api_key_env: OPENAI_API_KEY  # для backend=openai
+  prompt: strict               # strict | basic
+  temperature: 0.1
+  max_tokens: 400
+  timeout: 300
+
+evaluation:
+  questions: data/eval/questions.jsonl
+  results_dir: experiments/results
+  judge_model: qwen2.5:7b
