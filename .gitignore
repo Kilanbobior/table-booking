@@ -1,0 +1,19 @@
+# окружения и кэши
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.local-logs/
+*.db
+dump.rdb
+
+# секреты (шаблоны лежат рядом: .env.example, secrets.env.example)
+.env
+lab3/k8s/secrets/secrets.env
+
+# lab1: скачанные книги, обработанные данные и индексы пересоздаются командами grab / preprocess / index
+lab1/data/raw/
+lab1/data/processed/
+lab1/data/index/
+lab1/run_log*.txt
