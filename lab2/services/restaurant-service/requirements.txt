@@ -1,0 +1,3 @@
+# Зависимости restaurant-service сверх общей библиотеки booking-common (libs/booking_common/pyproject.toml):
+# FastAPI, uvicorn, SQLAlchemy+asyncpg, pydantic-settings, PyJWT[crypto], httpx, aio-pika, redis.
+# Сервису ничего дополнительно не нужно; свои зависимости добавляются сюда.
