@@ -1,0 +1,7 @@
+# Для локального запуска тестов (без Docker):  pip install -r requirements-dev.txt
+-e libs/booking_common
+aiosqlite==0.22.1
+pytest==9.1.1
+pytest-asyncio==1.5.0
+respx==0.23.1
+pytest-timeout==2.4.0       # в CI: зависший тест падает через 120 с со стеком, а не висит часами
