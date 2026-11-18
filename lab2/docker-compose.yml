@@ -1,0 +1,171 @@
+# TableBook — бронирование столиков в ресторанах: 6 микросервисов + API Gateway + PostgreSQL + RabbitMQ + Redis + Mailpit.
+#   docker compose up -d --build        → сайт http://localhost:3000, API http://localhost:8000/docs
+# Наружу открыты сайт (3000), gateway (8000), RabbitMQ UI (15672) и Mailpit UI (8025);
+# сервисы и базы доступны только внутри сети docker-compose.
+
+x-service: &service
+  restart: unless-stopped
+  environment: &env
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    BROKER: rabbitmq
+    RABBITMQ_URL: amqp://${RABBITMQ_USER:-tablebook}:${RABBITMQ_PASSWORD:-tablebook_pass}@rabbitmq:5672/
+    REDIS_URL: redis://redis:6379/0
+    AUTH_URL: http://auth-service:8000
+    INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token}
+  depends_on: &deps
+    postgres: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+services:
+  # ── инфраструктура ────────────────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_pass}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-user_pass}
+      RESTAURANT_DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-restaurant_pass}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_pass}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_pass}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_pass}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/01-create-databases.sh:/docker-entrypoint-initdb.d/01-create-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-tablebook}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-tablebook_pass}
+    ports:
+      - "15672:15672"          # веб-интерфейс: очереди, сообщения, DLQ
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"            # веб-интерфейс «почтового ящика» — все письма сервиса
+
+  # ── бизнес-сервисы ────────────────────────────────────────────────────────────────────────────────
+  auth-service:
+    <<: *service
+    build: { context: ., dockerfile: services/auth-service/Dockerfile }
+    image: booking/auth-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: auth-service
+      DATABASE_URL: postgresql+asyncpg://auth_svc:${AUTH_DB_PASSWORD:-auth_pass}@postgres:5432/auth_db
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin123!}
+
+  user-service:
+    <<: *service
+    build: { context: ., dockerfile: services/user-service/Dockerfile }
+    image: booking/user-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: user-service
+      DATABASE_URL: postgresql+asyncpg://user_svc:${USER_DB_PASSWORD:-user_pass}@postgres:5432/user_db
+
+  restaurant-service:
+    <<: *service
+    build: { context: ., dockerfile: services/restaurant-service/Dockerfile }
+    image: booking/restaurant-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: restaurant-service
+      DATABASE_URL: postgresql+asyncpg://restaurant_svc:${RESTAURANT_DB_PASSWORD:-restaurant_pass}@postgres:5432/restaurant_db
+
+  booking-service:
+    <<: *service
+    build: { context: ., dockerfile: services/booking-service/Dockerfile }
+    image: booking/booking-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: booking-service
+      DATABASE_URL: postgresql+asyncpg://booking_svc:${BOOKING_DB_PASSWORD:-booking_pass}@postgres:5432/booking_db
+      USER_SERVICE_URL: http://user-service:8000
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8000
+
+  payment-service:
+    <<: *service
+    build: { context: ., dockerfile: services/payment-service/Dockerfile }
+    image: booking/payment-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: payment-service
+      DATABASE_URL: postgresql+asyncpg://payment_svc:${PAYMENT_DB_PASSWORD:-payment_pass}@postgres:5432/payment_db
+      BOOKING_SERVICE_URL: http://booking-service:8000
+
+  notification-service:
+    <<: *service
+    build: { context: ., dockerfile: services/notification-service/Dockerfile }
+    image: booking/notification-service:1.0
+    environment:
+      <<: *env
+      SERVICE_NAME: notification-service
+      DATABASE_URL: postgresql+asyncpg://notification_svc:${NOTIFICATION_DB_PASSWORD:-notification_pass}@postgres:5432/notification_db
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+
+  # ── API Gateway ───────────────────────────────────────────────────────────────────────────────────
+  gateway:
+    build: { context: ., dockerfile: gateway/Dockerfile }
+    image: booking/gateway:1.0
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      REDIS_URL: redis://redis:6379/0
+      AUTH_SERVICE_URL: http://auth-service:8000
+      USER_SERVICE_URL: http://user-service:8000
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8000
+      BOOKING_SERVICE_URL: http://booking-service:8000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+      NOTIFICATION_SERVICE_URL: http://notification-service:8000
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    depends_on:
+      redis: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+      user-service: { condition: service_healthy }
+      restaurant-service: { condition: service_healthy }
+      booking-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+
+  # ── фронтенд (UI, не микросервис) ─────────────────────────────────────────────────────────────────
+  frontend:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    image: booking/frontend:1.0
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:8080"      # сайт бронирования: http://localhost:3000
+    depends_on:
+      gateway: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  rabbitdata:
