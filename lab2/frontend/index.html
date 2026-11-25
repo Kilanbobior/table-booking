@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TableBook</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="#/">TableBook</a>
+    <form class="search" id="search-form">
+      <input id="search" type="search" placeholder="Поиск ресторанов…" autocomplete="off">
+    </form>
+    <nav class="nav" id="nav"></nav>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <footer class="foot">
+    <button class="status" id="status-btn" title="Состояние микросервисов (GET /api/status)">
+      <span class="dot" id="status-dot"></span><span id="status-text">проверка сервисов…</span>
+    </button>
+    <span class="muted">Фронтенд ходит только в API Gateway · <a href="/docs" target="_blank">Swagger</a></span>
+  </footer>
+
+  <div id="toasts" class="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
