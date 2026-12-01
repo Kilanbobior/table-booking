@@ -1,0 +1,90 @@
+# user-service — профили и адреса
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels:
+    app.kubernetes.io/name: user-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: table-booking
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: user-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # обновление без простоя
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: user-service
+        app.kubernetes.io/component: backend
+        app.kubernetes.io/part-of: table-booking
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: user-service
+          image: booking/user-service:1.0
+          imagePullPolicy: Never          # образ собран прямо в Docker внутри Minikube (scripts/build-images)
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: LOG_LEVEL
+              valueFrom: { configMapKeyRef: { name: booking-config, key: LOG_LEVEL } }
+            - name: BROKER
+              valueFrom: { configMapKeyRef: { name: booking-config, key: BROKER } }
+            - name: REDIS_URL
+              valueFrom: { configMapKeyRef: { name: booking-config, key: REDIS_URL } }
+            - name: AUTH_URL
+              valueFrom: { configMapKeyRef: { name: booking-config, key: AUTH_URL } }
+            - name: DB_HOST
+              valueFrom: { configMapKeyRef: { name: booking-config, key: DB_HOST } }
+            - name: DB_PORT
+              valueFrom: { configMapKeyRef: { name: booking-config, key: DB_PORT } }
+            - name: RABBITMQ_HOST
+              valueFrom: { configMapKeyRef: { name: booking-config, key: RABBITMQ_HOST } }
+            - name: DB_CONNECT_RETRIES
+              valueFrom: { configMapKeyRef: { name: booking-config, key: DB_CONNECT_RETRIES } }
+            - name: BROKER_CONNECT_RETRIES
+              valueFrom: { configMapKeyRef: { name: booking-config, key: BROKER_CONNECT_RETRIES } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: booking-secrets, key: USER_DB_PASSWORD } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: booking-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: booking-secrets, key: RABBITMQ_PASSWORD } }
+            - name: INTERNAL_TOKEN
+              valueFrom: { secretKeyRef: { name: booking-secrets, key: INTERNAL_TOKEN } }
+            - name: SERVICE_NAME
+              value: user-service
+            # $(VAR) — подстановка переменных, объявленных выше (пароли приходят из Secret, не хранятся в образе)
+            - name: DATABASE_URL
+              value: postgresql+asyncpg://user_svc:$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/user_db
+            - name: RABBITMQ_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@$(RABBITMQ_HOST):5672/
+          resources:
+            requests: { cpu: "50m", memory: "96Mi" }
+            limits: { cpu: "300m", memory: "256Mi" }
+          startupProbe:                  # пока сервис ждёт БД и брокер при старте — liveness не проверяется
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36         # до 3 минут на запуск
+          livenessProbe:                 # процесс завис → Kubernetes перезапустит контейнер
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:                # нет связи с БД/брокером → под убирается из балансировки Service
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }

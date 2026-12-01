@@ -1,0 +1,17 @@
+# notification-service: внутренний адрес http://notification-service:8000 (DNS кластера), балансировка между репликами
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  labels:
+    app.kubernetes.io/name: notification-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: table-booking
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: notification-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

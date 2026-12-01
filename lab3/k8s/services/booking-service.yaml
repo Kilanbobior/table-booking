@@ -1,0 +1,17 @@
+# booking-service: внутренний адрес http://booking-service:8000 (DNS кластера), балансировка между репликами
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-service
+  labels:
+    app.kubernetes.io/name: booking-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: table-booking
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: booking-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

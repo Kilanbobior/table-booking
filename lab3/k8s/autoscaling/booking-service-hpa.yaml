@@ -1,0 +1,18 @@
+# Автомасштабирование booking-service по CPU (необязательно). Нужен metrics-server:
+#   minikube addons enable metrics-server
+#   kubectl apply -f k8s/autoscaling/booking-service-hpa.yaml
+# Не входит в kustomization: при включённом HPA ручной `kubectl scale` будет откатываться к решению HPA.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: booking-service
+  namespace: booking
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: booking-service }
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }

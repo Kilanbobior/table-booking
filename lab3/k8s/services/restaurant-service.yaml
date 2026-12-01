@@ -1,0 +1,17 @@
+# restaurant-service: внутренний адрес http://restaurant-service:8000 (DNS кластера), балансировка между репликами
+apiVersion: v1
+kind: Service
+metadata:
+  name: restaurant-service
+  labels:
+    app.kubernetes.io/name: restaurant-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: table-booking
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: restaurant-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

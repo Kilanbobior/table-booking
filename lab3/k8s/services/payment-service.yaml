@@ -1,0 +1,17 @@
+# payment-service: внутренний адрес http://payment-service:8000 (DNS кластера), балансировка между репликами
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-service
+  labels:
+    app.kubernetes.io/name: payment-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: table-booking
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: payment-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

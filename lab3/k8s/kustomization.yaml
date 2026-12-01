@@ -1,0 +1,33 @@
+# Вся система одной командой:  kubectl apply -k k8s/
+# kustomize добавляет namespace booking ко всем ресурсам.
+# Secret booking-secrets в Git не хранится: scripts/deploy.ps1 (или cd/install-argocd.ps1) создаёт его командой
+#   kubectl -n booking create secret generic booking-secrets --from-env-file=k8s/secrets/secrets.env
+# Для GitOps (Argo CD) используется overlay lab3/cd/gitops — те же ресурсы, но образы из ghcr.io.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: booking
+
+resources:
+  - namespace.yaml
+  - configmaps/booking-config.yaml
+  - configmaps/postgres-init.yaml
+  - infrastructure/postgres.yaml
+  - infrastructure/rabbitmq.yaml
+  - infrastructure/redis.yaml
+  - infrastructure/mailpit.yaml
+  - deployments/auth-service.yaml
+  - deployments/user-service.yaml
+  - deployments/restaurant-service.yaml
+  - deployments/booking-service.yaml
+  - deployments/payment-service.yaml
+  - deployments/notification-service.yaml
+  - deployments/gateway.yaml
+  - deployments/frontend.yaml
+  - services/auth-service.yaml
+  - services/user-service.yaml
+  - services/restaurant-service.yaml
+  - services/booking-service.yaml
+  - services/payment-service.yaml
+  - services/notification-service.yaml
+  - services/gateway.yaml
+  - services/frontend.yaml
