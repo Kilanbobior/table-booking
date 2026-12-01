@@ -1,0 +1,10 @@
+# .dockerignore только для этого Dockerfile (BuildKit): по умолчанию исключаем всё,
+# в контекст сборки попадают лишь файлы, нужные restaurant-service.
+*
+!libs/booking_common/pyproject.toml
+!libs/booking_common/requirements.txt
+!libs/booking_common/booking_common
+!services/restaurant-service/requirements.txt
+!services/restaurant-service/app
+**/__pycache__
+**/*.pyc

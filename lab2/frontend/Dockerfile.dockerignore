@@ -1,0 +1,5 @@
+*
+!frontend/nginx.conf
+!frontend/index.html
+!frontend/styles.css
+!frontend/app.js

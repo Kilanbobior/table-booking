@@ -1,0 +1,10 @@
+# .dockerignore только для этого Dockerfile (BuildKit): по умолчанию исключаем всё,
+# в контекст сборки попадают лишь файлы, нужные gateway.
+*
+!libs/booking_common/pyproject.toml
+!libs/booking_common/requirements.txt
+!libs/booking_common/booking_common
+!gateway/requirements.txt
+!gateway/app
+**/__pycache__
+**/*.pyc
