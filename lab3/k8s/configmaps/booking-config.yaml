@@ -1,0 +1,25 @@
+# Несекретная конфигурация. Код и образы одинаковы для compose и Kubernetes — отличаются только эти значения.
+# Адреса — DNS-имена Kubernetes Services (http://<service>:<port>), а не localhost.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: booking-config
+data:
+  LOG_LEVEL: "INFO"
+  BROKER: "rabbitmq"
+  RABBITMQ_HOST: "rabbitmq"
+  REDIS_URL: "redis://redis:6379/0"
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_CONNECT_RETRIES: "60"           # при старте кластера Postgres/RabbitMQ поднимаются дольше сервисов
+  BROKER_CONNECT_RETRIES: "60"
+  AUTH_URL: "http://auth-service:8000"
+  AUTH_SERVICE_URL: "http://auth-service:8000"
+  USER_SERVICE_URL: "http://user-service:8000"
+  RESTAURANT_SERVICE_URL: "http://restaurant-service:8000"
+  BOOKING_SERVICE_URL: "http://booking-service:8000"
+  PAYMENT_SERVICE_URL: "http://payment-service:8000"
+  NOTIFICATION_SERVICE_URL: "http://notification-service:8000"
+  SMTP_HOST: "mailpit"
+  SMTP_PORT: "1025"
+  ADMIN_EMAIL: "admin@example.com"

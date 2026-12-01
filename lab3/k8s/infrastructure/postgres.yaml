@@ -1,0 +1,68 @@
+# PostgreSQL: один сервер, 6 изолированных баз (database per service). StatefulSet + PersistentVolumeClaim —
+# данные переживают перезапуск и пересоздание пода.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: table-booking }
+spec:
+  clusterIP: None                  # headless: стабильное DNS-имя postgres-0.postgres для StatefulSet
+  selector: { app.kubernetes.io/name: postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: 5432 }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/component: database, app.kubernetes.io/part-of: table-booking }
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/component: database, app.kubernetes.io/part-of: table-booking }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: POSTGRES_PASSWORD } } }
+            - { name: AUTH_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: AUTH_DB_PASSWORD } } }
+            - { name: USER_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: USER_DB_PASSWORD } } }
+            - { name: RESTAURANT_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: RESTAURANT_DB_PASSWORD } } }
+            - { name: BOOKING_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: BOOKING_DB_PASSWORD } } }
+            - { name: PAYMENT_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: PAYMENT_DB_PASSWORD } } }
+            - { name: NOTIFICATION_DB_PASSWORD, valueFrom: { secretKeyRef: { name: booking-secrets, key: NOTIFICATION_DB_PASSWORD } } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "1", memory: "512Mi" }
+          startupProbe:
+            exec: { command: ["pg_isready", "-U", "postgres"] }
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "postgres"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+      volumes:
+        - name: init
+          configMap: { name: postgres-init, defaultMode: 0755 }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }

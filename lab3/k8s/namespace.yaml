@@ -1,0 +1,7 @@
+# Все ресурсы TableBook живут в отдельном namespace: kubectl -n booking get pods
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: booking
+  labels:
+    app.kubernetes.io/part-of: table-booking
