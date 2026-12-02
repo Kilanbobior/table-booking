@@ -1,0 +1,247 @@
+# CI/CD всех трёх лабораторных.
+#
+#   CI (каждый push и pull request):
+#     lab1 tests        — тесты RAG-системы
+#     lab2 unit         — unit-тесты общей библиотеки, 6 сервисов и gateway
+#     lab2 e2e          — сборка всех образов, вся система в docker compose, сквозные тесты через API Gateway
+#     lab3 lint         — kustomize build (локальный и GitOps-вариант) + проверка по схемам Kubernetes
+#     lab3 kind         — деплой в настоящий кластер Kubernetes (kind): бронирование, e2e, масштабирование, восстановление пода
+#
+#   CD (только push в main и только если весь CI зелёный):
+#     publish           — образы всех сервисов → GitHub Container Registry: ghcr.io/<owner>/table-booking:<сервис>-<sha>
+#     release           — коммит в lab3/cd/gitops/kustomization.yaml с новыми тегами образов
+#     → Argo CD в кластере видит коммит и сам обновляет поды (pull-based GitOps, см. lab3/README.md, раздел CI/CD)
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["lab3/cd/gitops/kustomization.yaml"]   # коммит release сам по себе пайплайн не запускает
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTEST_TIMEOUT: "120"          # pytest-timeout: зависший тест падает через 2 минуты с трассировкой
+
+jobs:
+  lab1-tests:
+    name: CI · lab1 tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: lab1 } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install requests pyyaml numpy snowballstemmer "qdrant-client>=1.12" rank_bm25 pytest pytest-timeout
+      - run: python -m pytest -q
+
+  lab2-unit:
+    name: CI · lab2 unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: lab2 } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt
+      - run: python scripts/run_tests.py
+
+  lab2-e2e:
+    name: CI · lab2 docker compose + e2e
+    needs: lab2-unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: lab2 } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build images and start the system
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - run: docker compose ps
+      - name: End-to-end tests through API Gateway
+        run: |
+          pip install pytest pytest-timeout httpx
+          python -m pytest tests/e2e -v
+      - name: Image sizes
+        run: docker images "booking/*"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color --tail=100
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  lab3-lint:
+    name: CI · lab3 validate manifests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+      - name: kustomize build (local and GitOps variants)
+        run: |
+          kubectl kustomize lab3/k8s > local.yaml
+          kubectl kustomize lab3/cd/gitops > gitops.yaml
+          grep -c '^kind:' local.yaml gitops.yaml
+      - name: Validate against Kubernetes schemas
+        run: kubeconform -strict -summary -kubernetes-version 1.31.0 local.yaml gitops.yaml lab3/k8s/autoscaling/booking-service-hpa.yaml
+
+  lab3-kind:
+    name: CI · lab3 deploy to Kubernetes (kind)
+    needs: [lab2-unit, lab3-lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with: { cluster_name: booking }
+      - name: Build images
+        run: ./lab3/docker/build-images.sh
+      - name: Load images into the cluster
+        run: |
+          for img in auth-service user-service restaurant-service booking-service payment-service notification-service gateway frontend; do
+            kind load docker-image "booking/${img}:1.0" --name booking
+          done
+      - name: Namespace and Secret (random passwords, not in Git)
+        run: |
+          grep -v '^#' lab3/k8s/secrets/secrets.env.example | grep . | while IFS='=' read -r k v; do
+            [ "$v" = "change-me" ] && v="$(openssl rand -hex 12)"
+            echo "$k=$v"
+          done > secrets.env
+          kubectl apply -f lab3/k8s/namespace.yaml
+          kubectl -n booking create secret generic booking-secrets --from-env-file=secrets.env
+      - name: kubectl apply -k
+        run: kubectl apply -k lab3/k8s
+      - name: Wait for rollout
+        run: |
+          kubectl -n booking rollout status statefulset/postgres --timeout=300s
+          kubectl -n booking rollout status statefulset/rabbitmq --timeout=300s
+          for d in auth-service user-service restaurant-service booking-service payment-service notification-service gateway frontend; do
+            kubectl -n booking rollout status "deployment/$d" --timeout=300s
+          done
+      - name: Pods, services, deployments
+        run: |
+          kubectl -n booking get pods -o wide
+          kubectl -n booking get services
+          kubectl -n booking get deployments,statefulsets
+      - name: Booking scenario and e2e tests through the gateway
+        run: |
+          kubectl -n booking port-forward svc/gateway 8000:8000 > /tmp/pf.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/api/status > /dev/null && break; sleep 2; done
+          curl -s localhost:8000/api/status
+          python lab2/scripts/demo.py
+          sleep 61                                     # лимит входа/регистрации — 10 в минуту
+          pip install pytest pytest-timeout httpx
+          python -m pytest lab2/tests/e2e -v
+      - name: Scaling
+        run: |
+          kubectl -n booking scale deployment booking-service --replicas=3
+          kubectl -n booking rollout status deployment/booking-service --timeout=180s
+          kubectl -n booking get pods -l app.kubernetes.io/name=booking-service
+          test "$(kubectl -n booking get deployment booking-service -o jsonpath='{.status.readyReplicas}')" = "3"
+      - name: Self-healing after pod deletion
+        run: |
+          pod=$(kubectl -n booking get pods -l app.kubernetes.io/name=payment-service -o jsonpath='{.items[0].metadata.name}')
+          kubectl -n booking delete pod "$pod" --wait=true
+          kubectl -n booking rollout status deployment/payment-service --timeout=180s
+          kubectl -n booking get pods -l app.kubernetes.io/name=payment-service
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl -n booking get pods -o wide
+          kubectl -n booking describe pods | tail -200
+          for d in auth-service user-service restaurant-service booking-service payment-service notification-service gateway; do
+            echo "=== $d"; kubectl -n booking logs "deployment/$d" --tail=40 || true
+          done
+
+  publish:
+    name: CD · publish images to ghcr.io
+    needs: [lab1-tests, lab2-unit, lab2-e2e, lab3-lint, lab3-kind]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        name: Image name and tag
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"                       # ghcr.io требует нижний регистр
+          echo "image=ghcr.io/${owner}/table-booking" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push all images
+        working-directory: lab2
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          for spec in auth-service:services/auth-service user-service:services/user-service \
+                      restaurant-service:services/restaurant-service booking-service:services/booking-service \
+                      payment-service:services/payment-service notification-service:services/notification-service \
+                      gateway:gateway frontend:frontend; do
+            name="${spec%%:*}"; dir="${spec#*:}"
+            docker build -f "$dir/Dockerfile" \
+              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              -t "${IMAGE}:${name}-${TAG}" -t "${IMAGE}:${name}-latest" .
+            docker push "${IMAGE}:${name}-${TAG}"
+            docker push "${IMAGE}:${name}-latest"
+          done
+          docker images "${IMAGE}"
+
+  release:
+    name: CD · update GitOps manifests (Argo CD deploys)
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize
+        run: |
+          curl -sSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.4.3/kustomize_v5.4.3_linux_amd64.tar.gz | tar xz
+          sudo mv kustomize /usr/local/bin/
+      - name: Set new image tags
+        working-directory: lab3/cd/gitops
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          for name in auth-service user-service restaurant-service booking-service payment-service notification-service gateway frontend; do
+            kustomize edit set image "booking/${name}=${IMAGE}:${name}-${TAG}"
+          done
+          cat kustomization.yaml
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lab3/cd/gitops/kustomization.yaml
+          git diff --cached --quiet && { echo "no changes"; exit 0; }
+          git commit -m "cd: deploy ${{ needs.publish.outputs.tag }} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

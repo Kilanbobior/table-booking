@@ -1,0 +1,44 @@
+# GitOps-вариант развёртывания (CD): те же манифесты, что в k8s/, но образы берутся из GitHub Container Registry.
+# Этот путь отслеживает Argo CD (lab3/cd/argocd-application.yaml). Теги образов ниже обновляет сам CI/CD
+# (job «release» в .github/workflows/ci-cd.yml) после каждого успешного push в main — руками их не меняют.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../k8s
+
+images:
+  - name: booking/auth-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: auth-service-latest
+  - name: booking/user-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: user-service-latest
+  - name: booking/restaurant-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: restaurant-service-latest
+  - name: booking/booking-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: booking-service-latest
+  - name: booking/payment-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: payment-service-latest
+  - name: booking/notification-service
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: notification-service-latest
+  - name: booking/gateway
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: gateway-latest
+  - name: booking/frontend
+    newName: ghcr.io/kilanbobior/table-booking
+    newTag: frontend-latest
+
+patches:
+  # локально образы загружаются в Minikube вручную (imagePullPolicy: Never); здесь — скачиваются из ghcr.io
+  - target:
+      kind: Deployment
+      labelSelector: "app.kubernetes.io/component in (backend,gateway,frontend)"
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent

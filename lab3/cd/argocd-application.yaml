@@ -1,0 +1,22 @@
+# Argo CD Application: Argo CD внутри кластера следит за веткой main репозитория и сам применяет
+# lab3/cd/gitops. Каждый новый коммит с тегами образов (его делает CI/CD) → автоматический rolling update.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: table-booking
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Kilanbobior/table-booking.git   # install-argocd.ps1 подставляет адрес из git remote
+    targetRevision: main
+    path: lab3/cd/gitops
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: booking
+  syncPolicy:
+    automated:
+      prune: true          # ресурс удалён из Git → удаляется из кластера
+      selfHeal: true       # кто-то поменял кластер руками → Argo CD возвращает состояние из Git
+    syncOptions:
+      - CreateNamespace=true
