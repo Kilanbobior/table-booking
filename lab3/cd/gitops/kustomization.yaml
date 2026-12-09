@@ -10,28 +10,28 @@ resources:
 images:
 - name: booking/auth-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: auth-service-7d77127
+  newTag: auth-service-fbe57b6
 - name: booking/booking-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: booking-service-7d77127
+  newTag: booking-service-fbe57b6
 - name: booking/frontend
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: frontend-7d77127
+  newTag: frontend-fbe57b6
 - name: booking/gateway
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: gateway-7d77127
+  newTag: gateway-fbe57b6
 - name: booking/notification-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: notification-service-7d77127
+  newTag: notification-service-fbe57b6
 - name: booking/payment-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: payment-service-7d77127
+  newTag: payment-service-fbe57b6
 - name: booking/restaurant-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: restaurant-service-7d77127
+  newTag: restaurant-service-fbe57b6
 - name: booking/user-service
   newName: ghcr.io/kilanbobior/table-booking
-  newTag: user-service-7d77127
+  newTag: user-service-fbe57b6
 
   # локально образы загружаются в Minikube вручную (imagePullPolicy: Never); здесь — скачиваются из ghcr.io
 patches:
