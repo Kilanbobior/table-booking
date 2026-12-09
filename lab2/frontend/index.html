@@ -4,27 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TableBook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="top">
-    <a class="logo" href="#/">TableBook</a>
+  <aside class="side">
+    <a class="logo" href="#/">Table<i>Book</i></a>
+    <p class="tagline">столики в ресторанах Кишинёва</p>
     <form class="search" id="search-form">
-      <input id="search" type="search" placeholder="Поиск ресторанов…" autocomplete="off">
+      <input id="search" type="search" placeholder="Найти ресторан" autocomplete="off" aria-label="Поиск ресторанов">
     </form>
     <nav class="nav" id="nav"></nav>
-  </header>
+    <div class="side-foot">
+      <button class="status" id="status-btn" title="Состояние микросервисов (GET /api/status)">
+        <span class="dot" id="status-dot"></span><span id="status-text">проверка сервисов…</span>
+      </button>
+      <a href="/docs" target="_blank">Swagger API</a>
+    </div>
+  </aside>
 
   <main id="view" class="view"></main>
 
-  <footer class="foot">
-    <button class="status" id="status-btn" title="Состояние микросервисов (GET /api/status)">
-      <span class="dot" id="status-dot"></span><span id="status-text">проверка сервисов…</span>
-    </button>
-    <span class="muted">Фронтенд ходит только в API Gateway · <a href="/docs" target="_blank">Swagger</a></span>
-  </footer>
-
-  <div id="toasts" class="toasts"></div>
+  <div id="toasts" class="toasts" role="status"></div>
   <script src="app.js"></script>
 </body>
 </html>

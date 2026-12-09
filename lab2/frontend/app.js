@@ -140,25 +140,28 @@ async function restaurantsPage() {
   if (filters.search) qs.set("search", filters.search);
   if (filters.guests) qs.set("guests", filters.guests);
   const [cuisines, page] = await Promise.all([api("GET", "/api/cuisines"), api("GET", "/api/restaurants?" + qs)]);
-  const chip = (c, name) => `<button class="chip ${filters.cuisine === c ? "on" : ""}" data-c="${c}">${esc(name)}</button>`;
+  const pickC = (c, name) => `<button class="kind ${filters.cuisine === c ? "on" : ""}" data-c="${c}">${esc(name)}</button>`;
+  const title = filters.search ? `Нашлось по запросу «${esc(filters.search)}»` : "Где ужинаем сегодня?";
   $view.innerHTML = `
-    <h1>${filters.search ? `Поиск: «${esc(filters.search)}»` : "Рестораны"} <span class="muted">${page.total}</span></h1>
-    <div class="chips">${chip("", "Все кухни")}${cuisines.map((c) => chip(c, CUISINE[c] || c)).join("")}
-      <label>гостей <select id="guests"><option value="">любое</option>
-        ${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option ${String(n) === filters.guests ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
-    ${page.items.length ? `<div class="grid">${page.items.map(restaurantCard).join("")}</div>` : `<div class="empty">Ничего не найдено</div>`}`;
+    <section class="hero"><h1>${title}</h1>
+      <p class="lede">Выберите ресторан и время — столик закрепится за вами, пока вы оплачиваете депозит.</p></section>
+    <div class="filters"><div class="kinds">${pickC("", "Любая кухня")}${cuisines.map((c) => pickC(c, CUISINE[c] || c)).join("")}</div>
+      <label class="party">Компания <select id="guests"><option value="">сколько угодно</option>
+        ${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option value="${n}" ${String(n) === filters.guests ? "selected" : ""}>${n} ${n === 1 ? "гость" : n < 5 ? "гостя" : "гостей"}</option>`).join("")}</select></label></div>
+    ${page.items.length ? `<ol class="index">${page.items.map(restaurantRow).join("")}</ol>`
+      : `<div class="empty">Под эти условия ресторанов нет. Попробуйте другую кухню или меньшую компанию.</div>`}`;
   $view.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => { filters.cuisine = b.dataset.c; restaurantsPage(); });
   $view.querySelector("#guests").onchange = (e) => { filters.guests = e.target.value; restaurantsPage(); };
 }
 
-function restaurantCard(r) {
-  return `<a class="card" href="#/r/${r.id}">
-    <span class="cat">${esc(CUISINE[r.cuisine] || r.cuisine)} · ${esc(r.city)}</span>
-    <span class="name">${esc(r.name)}</span>
-    <span class="desc">${esc(r.description)}</span>
-    <span class="stock">${hours(r)} · до ${r.max_guests} гостей за столом</span>
-    <div class="row"><span class="price">${money(r.deposit_per_guest, r.currency)}</span><span class="muted">депозит с гостя</span></div>
-  </a>`;
+function restaurantRow(r) {
+  return `<li><a class="entry" href="#/r/${r.id}">
+    <span class="entry-name">${esc(r.name)}</span>
+    <span class="entry-about">${esc(CUISINE[r.cuisine] || r.cuisine)} кухня, ${esc(r.address)}<br>
+      <span class="entry-desc">${esc(r.description)}</span></span>
+    <span class="entry-hours">${hours(r)}<br><span class="entry-desc">до ${r.max_guests} за столом</span></span>
+    <span class="entry-dep">${money(r.deposit_per_guest, r.currency)}<br><span class="entry-desc">депозит с гостя</span></span>
+  </a></li>`;
 }
 
 let pick = { date: isoDate(new Date(Date.now() + 86400000)), guests: 2 };
@@ -167,26 +170,41 @@ async function restaurantPage(id, alive) {
   const [r, tables] = await Promise.all([api("GET", `/api/restaurants/${id}`), api("GET", `/api/restaurants/${id}/tables`)]);
   if (!alive()) return;
   const today = isoDate(new Date());
-  $view.innerHTML = `<p><a href="#/">← рестораны</a></p><div class="panel">
-    <span class="muted">${esc(CUISINE[r.cuisine] || r.cuisine)} · ${esc(r.city)}, ${esc(r.address)} · ${hours(r)}</span>
-    <h1>${esc(r.name)}</h1><p>${esc(r.description)}</p>
-    <p class="muted">Столики: ${tables.map((t) => `${esc(t.code)} (${t.seats} мест, ${ZONE[t.zone] || t.zone})`).join(" · ")}</p>
-    <p>Депозит: <b>${money(r.deposit_per_guest, r.currency)}</b> с гостя — засчитывается в счёт.</p></div>
-    <div class="panel"><h2 style="margin-top:0">Выберите время</h2>
-      <div class="pickers"><label>Дата<input type="date" id="d" min="${today}" value="${pick.date}"></label>
-        <label>Гостей<input type="number" id="g" min="1" max="30" value="${pick.guests}"></label></div>
-      <div id="slots"></div>
-      <label class="comment">Пожелания (необязательно)<input id="comment" maxlength="300" placeholder="день рождения, у окна…"></label>
-      <div id="berr" class="err"></div></div>`;
+  $view.innerHTML = `<a class="back" href="#/">Все рестораны</a>
+    <div class="place">
+      <section class="place-info">
+        <h1 class="place-name">${esc(r.name)}</h1>
+        <p class="lede">${esc(r.description)}</p>
+        <dl class="facts">
+          <dt>Кухня</dt><dd>${esc(CUISINE[r.cuisine] || r.cuisine)}</dd>
+          <dt>Адрес</dt><dd>${esc(r.city)}, ${esc(r.address)}</dd>
+          <dt>Открыто</dt><dd>${hours(r)}</dd>
+          <dt>Депозит</dt><dd>${money(r.deposit_per_guest, r.currency)} с гостя, засчитывается в счёт</dd>
+        </dl>
+        <h2>Зал</h2>
+        <ul class="floor">${tables.map((t) => `<li><b>${esc(t.code)}</b><span>${t.seats} ${t.seats < 5 ? "места" : "мест"}, ${ZONE[t.zone] || t.zone}</span></li>`).join("")}</ul>
+      </section>
+      <section class="reserve">
+        <h2>Забронировать столик</h2>
+        <div class="pickers"><label>Дата<input type="date" id="d" min="${today}" value="${pick.date}"></label>
+          <label>Гостей<input type="number" id="g" min="1" max="30" value="${pick.guests}"></label></div>
+        <div id="slots"></div>
+        <label class="comment">Пожелания<input id="comment" maxlength="300" placeholder="день рождения, у окна…"></label>
+        <div id="berr" class="err"></div>
+      </section>
+    </div>`;
   const load = async () => {
     pick = { date: $view.querySelector("#d").value, guests: Number($view.querySelector("#g").value) || 1 };
     const box = document.getElementById("slots");
-    if (pick.guests > r.max_guests) { box.innerHTML = `<p class="err">Самый большой столик — на ${r.max_guests} гостей.</p>`; return; }
+    if (pick.guests > r.max_guests) { box.innerHTML = `<p class="err">Самый большой столик здесь — на ${r.max_guests} гостей.</p>`; return; }
     try {
       const a = await api("GET", `/api/restaurants/${id}/availability?date=${pick.date}&guests=${pick.guests}`);
-      box.innerHTML = a.slots.length ? `<div class="slots">${a.slots.map((s) =>
-        `<button class="slot" data-t="${s.time}" ${s.free_tables ? "" : "disabled"} title="свободно столиков: ${s.free_tables}">${s.time}</button>`).join("")}</div>
-        <p class="muted">Бронь — на 2 часа. Серое время занято.</p>` : `<p class="muted">На эту дату свободного времени нет.</p>`;
+      const btn = (s) => `<button class="slot" data-t="${s.time}" ${s.free_tables ? "" : "disabled"}
+        title="${s.free_tables ? "свободно столиков: " + s.free_tables : "занято"}">${s.time}</button>`;
+      const day = a.slots.filter((s) => s.time < "17:00"), eve = a.slots.filter((s) => s.time >= "17:00");
+      const group = (name, list) => list.length ? `<div class="slot-group"><span>${name}</span><div class="slots">${list.map(btn).join("")}</div></div>` : "";
+      box.innerHTML = a.slots.length ? `${group("Днём", day)}${group("Вечером", eve)}
+        <p class="hint">Столик ваш на 2 часа. Зачёркнутое время уже занято.</p>` : `<p class="hint">На эту дату свободного времени нет — выберите другой день.</p>`;
       box.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => book(r, b.dataset.t, b));
     } catch (e) { box.innerHTML = ""; fail(e); }
   };
@@ -375,7 +393,7 @@ async function adminPage() {
   if (session.role !== "admin") { $view.innerHTML = `<div class="empty">Только для администратора (403)</div>`; return; }
   const [page, bookings] = await Promise.all([api("GET", "/api/restaurants?limit=100"), api("GET", "/api/bookings?all=true&limit=50")]);
   $view.innerHTML = `<h1>Админка</h1>
-    <div class="panel"><h2 style="margin-top:0">Брони всех гостей</h2>${bookings.length ? `<table>
+    <div class="panel"><h2>Брони всех гостей</h2>${bookings.length ? `<table>
       <tr><th>Бронь</th><th>Ресторан</th><th>Когда</th><th>Гость</th><th class="num">Гостей</th><th>Статус</th><th></th></tr>
       ${bookings.map((b) => `<tr><td><a href="#/bookings/${b.id}">${b.id.slice(0, 8)}</a></td><td>${esc(b.restaurant_name)} · ${esc(b.table_code)}</td>
         <td>${when(b.starts_at)}</td><td>${esc(b.guest_name)}<br><span class="muted">${esc(b.phone)}</span></td><td class="num">${b.guests}</td>
@@ -383,7 +401,7 @@ async function adminPage() {
         ${b.status === "confirmed" ? `<button class="btn small" data-seat="${b.id}">Гость пришёл</button>` : ""}
         ${b.status === "seated" ? `<button class="btn small" data-done="${b.id}">Завершить</button>` : ""}</td></tr>`).join("")}</table>`
       : `<div class="empty">Броней нет</div>`}</div>
-    <div class="panel"><h2 style="margin-top:0">Рестораны</h2><table>
+    <div class="panel"><h2>Рестораны</h2><table>
       <tr><th>Ресторан</th><th class="num">Открытие</th><th class="num">Закрытие</th><th class="num">Депозит</th><th></th></tr>
       ${page.items.map((r) => `<tr><td>${esc(r.name)}<br><span class="muted">${esc(r.slug)} · до ${r.max_guests} гостей</span></td>
         <td class="num"><input type="number" min="0" max="23" value="${r.open_hour}" data-open="${r.id}"></td>
